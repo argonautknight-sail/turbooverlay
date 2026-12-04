@@ -17,6 +17,7 @@ import {
 import { applyRating, applyRide } from './coach/apply';
 import { generate, RideLite, testWorkout } from './coach/generator';
 import { summarise } from './coach/metrics';
+import { TrainerSmoother } from './devices/smoother';
 import { DeviceHub } from './devices/types';
 import { WorkoutEngine } from './engine/WorkoutEngine';
 import { Store } from './store/Store';
@@ -44,6 +45,7 @@ export class Controller extends EventEmitter {
   private timer: ReturnType<typeof setInterval> | null = null;
   private last: { ride: RideSummary; notice: string | null } | null = null;
   private state: AppState;
+  private readonly smoother = new TrainerSmoother();
 
   constructor(
     private readonly store: Store,
@@ -59,6 +61,7 @@ export class Controller extends EventEmitter {
 
   setHub(hub: DeviceHub) {
     this.hub = hub;
+    this.smoother.clear();
   }
 
   get sessionActive() {
@@ -69,6 +72,8 @@ export class Controller extends EventEmitter {
     this.nextTick = Date.now() + 1000;
     this.timer = setInterval(() => {
       const now = Date.now();
+      // Polled faster than the trainer sends (about 4 Hz) so every message reaches the average.
+      this.smoother.add(this.hub.trainer.latest());
       // After a long stall (sleep, debugger) do not replay the missed seconds.
       if (now - this.nextTick > 5000) this.nextTick = now;
       while (now >= this.nextTick) {
@@ -271,10 +276,12 @@ export class Controller extends EventEmitter {
     const trainerOk = !!tr && now - tr.at < STALE_MS;
     const hrOk = !!hr && now - hr.at < STALE_MS;
     const e = this.engine;
+    this.smoother.add(tr);
+    const shown = trainerOk ? this.smoother.value(now, this.profile.settings.overlay.smoothingS) : null;
     return {
       live: {
-        power: trainerOk ? tr!.power : 0,
-        cadence: trainerOk ? tr!.cadence : 0,
+        power: shown?.power ?? 0,
+        cadence: shown?.cadence ?? 0,
         hr: hrOk ? hr!.bpm : null,
         trainerOk,
         hrOk,

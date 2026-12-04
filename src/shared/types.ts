@@ -180,7 +180,11 @@ export interface OverlaySettings {
   opacity: number;
   /** Electron display id, or null for the primary display. */
   displayId: number | null;
+  /** Seconds of rolling average on the live power and cadence shown. 0 = raw. Recorded data is never smoothed. */
+  smoothingS: SmoothingS;
 }
+export type SmoothingS = 0 | 3 | 5;
+export const SMOOTHING_CHOICES: SmoothingS[] = [0, 3, 5];
 
 export interface Settings {
   overlay: OverlaySettings;

@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { AppState, DisplayInfo, FoundDevice, HotkeyAction, Profile } from '../../shared/types';
-import { effectiveMaxHr, HOTKEY_LABEL } from '../../shared/types';
+import type {
+  AppState,
+  DisplayInfo,
+  FoundDevice,
+  HotkeyAction,
+  Profile,
+  SmoothingS,
+} from '../../shared/types';
+import { effectiveMaxHr, HOTKEY_LABEL, SMOOTHING_CHOICES } from '../../shared/types';
 import type { SettingsPatch } from '../../shared/api';
 import { api } from './util';
 
@@ -354,6 +361,22 @@ export function Settings({
             value={Math.round(s.overlay.opacity * 100)}
             onChange={(e) => void update({ overlay: { opacity: Number(e.target.value) / 100 } })}
           />
+        </div>
+        <div className="form-row">
+          <label>Power and cadence</label>
+          <select
+            value={s.overlay.smoothingS}
+            onChange={(e) => void update({ overlay: { smoothingS: Number(e.target.value) as SmoothingS } })}
+          >
+            {SMOOTHING_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === 0 ? 'Instant (no smoothing)' : `${v}-second average`}
+              </option>
+            ))}
+          </select>
+          <span className="muted">
+            Smoothed numbers are easier to hold on target. Recorded rides keep every reading.
+          </span>
         </div>
         <div className="actions left">
           <button

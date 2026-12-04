@@ -77,6 +77,7 @@ renderer
 - **Display choice:** a setting for which monitor the overlay appears on (default: the primary display). Handle a monitor being unplugged by falling back to the primary
 - A thin strip (default **bottom-centre**, about 900×90 px, semi-transparent dark background, opacity adjustable 40–90%), showing:
   - **Power** as current → target (large, current coloured green/amber/red vs target) | **Cadence** as current → target (same size and colouring) | **HR**
+  - Current power and cadence are a rolling average of every trainer message (setting: instant, 3 s or 5 s; default 3 s) so the number and its colour don't flicker with each pedal stroke. This is display only: recorded samples, NP, TSS and the FTP estimate all use the raw readings
   - **Interval time left** + what's next ("Next: 4:00 @ 205 W")
   - A tiny workout-profile bar with a progress marker
   - Session time remaining

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, powerSaveBlocker, screen, shell } from 'electron';
 import * as path from 'node:path';
 import { Api, API_METHODS, SettingsPatch } from '../shared/api';
-import { AppState, HotkeyAction, Profile } from '../shared/types';
+import { AppState, HotkeyAction, Profile, SMOOTHING_CHOICES } from '../shared/types';
 import { buildProgress } from './coach/analytics';
 import { setManualFtp } from './coach/apply';
 import { Controller } from './controller';
@@ -267,6 +267,8 @@ function registerIpc() {
             ...s.overlay,
             ...patch.overlay,
             opacity: Math.min(0.9, Math.max(0.4, patch.overlay?.opacity ?? s.overlay.opacity)),
+            smoothingS:
+              SMOOTHING_CHOICES.find((v) => v === patch.overlay?.smoothingS) ?? s.overlay.smoothingS,
           },
           hotkeys: { ...s.hotkeys, ...patch.hotkeys } as Profile['settings']['hotkeys'],
         },
