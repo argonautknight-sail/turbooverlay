@@ -103,14 +103,23 @@ export function enduranceSurges(level: number, slot: Slot): { n: number; pct: nu
 
 // ---------- Variants and cadence ----------
 
-export type Variant = 'classic' | 'overunder' | 'bursts' | 'cadence' | 'sprints' | '3030' | '4020';
+export type Variant =
+  | 'classic'
+  | 'overunder'
+  | 'bursts'
+  | 'cadence'
+  | 'ladder'
+  | 'build'
+  | 'sprints'
+  | '3030'
+  | '4020';
 
 /** Variants rotate so the same type is not the same session every time. The first is always classic. */
 export const VARIANTS: Record<LevelType, Variant[]> = {
   Endurance: ['classic', 'sprints', 'cadence'],
-  Tempo: ['classic', 'cadence', 'bursts'],
-  SweetSpot: ['classic', 'overunder', 'bursts'],
-  Threshold: ['classic', 'overunder'],
+  Tempo: ['classic', 'cadence', 'ladder', 'bursts', 'build'],
+  SweetSpot: ['classic', 'overunder', 'ladder', 'bursts', 'build'],
+  Threshold: ['classic', 'overunder', 'build'],
   VO2max: ['classic', '3030', '4020'],
 };
 
@@ -197,7 +206,26 @@ function intervalBody(type: IntervalType, variant: Variant, intervalS: number, p
     }
     return out;
   }
+  if (variant === 'build' && intervalS >= 180) {
+    // Thirds stepping up in power: 3 points under, on target, 3 points over. The average is the classic power.
+    // Kind 'steady', so the thirds are not read as whole intervals by the FTP guard rails.
+    const third = floorTo(intervalS / 3, 15);
+    return [
+      step('steady', third, r3(pct - BUILD_STEP), cad, true),
+      step('steady', intervalS - 2 * third, pct, cad, true),
+      step('steady', third, r3(pct + BUILD_STEP), cad, true),
+    ];
+  }
   return [step('work', intervalS, pct, cad, true)];
+}
+
+export const BUILD_STEP = 0.03;
+
+/** Ladder: the same total work as n equal intervals, but starting about 25% longer and ending about 25% shorter. */
+export function ladderLengths(n: number, intervalS: number): number[] {
+  if (n < 2) return [intervalS];
+  const d = Math.max(30, roundTo((0.5 * intervalS) / (n - 1), 30));
+  return Array.from({ length: n }, (_, i) => intervalS + ((n - 1) / 2 - i) * d);
 }
 
 /** VO2max as short on/off repeats in sets (30/30s or 40/20s). */
@@ -266,6 +294,8 @@ const VARIANT_WORD: Partial<Record<Variant, string>> = {
   overunder: 'over-unders',
   bursts: 'with bursts',
   cadence: 'cadence',
+  ladder: 'ladder',
+  build: 'builds',
 };
 
 /** Build the steps for a type at a level. Always lasts exactly the slot. */
@@ -274,12 +304,13 @@ export function buildSteps(
   level: number,
   slot: Slot,
   variant: Variant = 'classic',
-): { steps: Step[]; name: string } {
+): { steps: Step[]; name: string; variant: Variant } {
   const { warmS, coolS, mainS } = SLOTS[slot];
   if (type === 'Recovery') {
     return {
       steps: [step('steady', slot * 60, RECOVERY_RIDE_PCT, CADENCE.easy, true)],
       name: 'Recovery spin',
+      variant: 'classic',
     };
   }
   const steps: Step[] = [];
@@ -312,18 +343,22 @@ export function buildSteps(
       const set = fitIntervals(type, level, slot);
       // Over-unders come in whole 3-minute cycles.
       const intervalS = variant === 'overunder' ? Math.max(180, floorTo(set.intervalS, 180)) : set.intervalS;
-      for (let i = 0; i < set.n; i++) {
-        steps.push(...intervalBody(type, variant, intervalS, set.pct));
+      // A ladder needs at least two intervals; a single long one is ridden as a build instead.
+      if (variant === 'ladder' && set.n < 2) variant = 'build';
+      const lengths = variant === 'ladder' ? ladderLengths(set.n, intervalS) : Array(set.n).fill(intervalS);
+      lengths.forEach((s: number, i: number) => {
+        steps.push(...intervalBody(type, variant, s, set.pct));
         if (i < set.n - 1) steps.push(step('recovery', set.recoveryS, RECOVERY_PCT, CADENCE.easy));
-      }
+      });
       usedS = set.n * intervalS + (set.n - 1) * set.recoveryS;
       const word = VARIANT_WORD[variant];
-      name = `${TYPE_LABEL[type]}${word ? ` ${word}` : ''} ${set.n}×${mmss(intervalS)} @ ${pc(set.pct)}`;
+      const shape = variant === 'ladder' ? lengths.map(mmss).join(' + ') : `${set.n}×${mmss(intervalS)}`;
+      name = `${TYPE_LABEL[type]}${word ? ` ${word}` : ''} ${shape} @ ${pc(set.pct)}`;
     }
     if (mainS - usedS > 0) steps.push(step('steady', mainS - usedS, FILLER_PCT, CADENCE.easy));
   }
   steps.push(ramp('cooldown', coolS, 0.55, 0.4));
-  return { steps, name };
+  return { steps, name, variant };
 }
 
 // ---------- Decision rules ----------
@@ -342,10 +377,11 @@ export const isHardRide = (r: RideLite) =>
   r.workPlannedS > 0 &&
   r.workCompletedS >= 0.5 * r.workPlannedS;
 
-function leastRecent(a: SessionType, b: SessionType, rides: RideLite[]): SessionType {
+/** A type never done counts as oldest. Ties go to the first type named. */
+function leastRecent(types: SessionType[], rides: RideLite[]): SessionType {
   const last = (t: SessionType) =>
     rides.filter((r) => r.type === t).reduce((m, r) => Math.max(m, Date.parse(r.startedAt)), -Infinity);
-  return last(b) < last(a) ? b : a;
+  return types.reduce((a, b) => (last(b) < last(a) ? b : a));
 }
 
 export interface Decision {
@@ -397,7 +433,7 @@ export function decide(answers: Answers, rides: RideLite[], now: Date): Decision
     else if (hard7d >= 2) blocked = 'you already have 2 hard rides in the last 7 days';
     if (!blocked) {
       return {
-        type: leastRecent('Threshold', 'VO2max', past),
+        type: leastRecent(['Threshold', 'VO2max'], past),
         rule: 3,
         layoff,
         blocked: null,
@@ -405,14 +441,28 @@ export function decide(answers: Answers, rides: RideLite[], now: Date): Decision
       };
     }
   }
+  if (blocked) {
+    return {
+      type: leastRecent(['SweetSpot', 'Tempo'], past),
+      rule: 4,
+      layoff,
+      blocked,
+      why: `you asked for a push, but ${blocked}, so today builds aerobic strength instead`,
+    };
+  }
+  // A steady day takes its turn between three types, so a run of steady answers is not the same two sessions.
+  const type = leastRecent(['SweetSpot', 'Tempo', 'Endurance'], past);
+  const nudge =
+    !layoff && hard7d === 0 ? '; no hard ride in the last 7 days, so "push me" is open if you want a change' : '';
   return {
-    type: leastRecent('SweetSpot', 'Tempo', past),
+    type,
     rule: 4,
     layoff,
     blocked,
-    why: blocked
-      ? `you asked for a push, but ${blocked}, so today builds aerobic strength instead`
-      : 'a steady day that builds aerobic strength without digging a hole',
+    why:
+      (type === 'Endurance'
+        ? 'an easy aerobic day, in turn with sweet spot and tempo, to keep the week varied'
+        : 'a steady day that builds aerobic strength without digging a hole') + nudge,
   };
 }
 
@@ -465,8 +515,8 @@ export function generate(
   // Variants rotate with each session of the type; the first session of a type is the classic one.
   const list = VARIANTS[type];
   const done = rides.filter((r) => r.type === type).length;
-  const variant = list[(((done + swap) % list.length) + list.length) % list.length];
-  const { steps, name } = buildSteps(type, ridden, slot, variant);
+  const asked = list[(((done + swap) % list.length) + list.length) % list.length];
+  const { steps, name, variant } = buildSteps(type, ridden, slot, asked);
   const layoffNote = d.layoff && rides.length > 0 ? ' Level eased after a break.' : '';
   return {
     type,
@@ -489,6 +539,8 @@ const VARIANT_NOTE: Record<Variant, string> = {
   overunder: ' Over-unders: 2 minutes just under, 1 minute over, repeated.',
   bursts: ' With a 10-second burst every 3 minutes.',
   cadence: ' Same power, with changes of cadence. Follow the cadence target.',
+  ladder: ' A ladder: the longest interval first, each one after it shorter.',
+  build: ' Builds: each interval steps up in power, from just under to just over.',
   sprints: ' With short 10-second sprints: spin up fast, then settle straight back.',
   '3030': ' Short repeats: 30 seconds hard, 30 seconds easy.',
   '4020': ' Short repeats: 40 seconds hard, 20 seconds easy.',

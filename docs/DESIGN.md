@@ -148,12 +148,14 @@ Each type comes in several shapes so the same type is not the same session every
 | Type | Variants |
 |---|---|
 | Endurance | Classic (steady, with 1-minute surges from level 4) · **Sprints**: 4 / 6 / 8 sprints (30 / 45 / 60 min slot) of 10 s at 175% FTP, spread evenly · **Cadence drills**: same power, one minute in every five at high (105 rpm) or low (70 rpm) cadence |
-| Tempo | Classic · **Cadence**: same power, 2-minute blocks alternating 70 and 105 rpm · **Bursts**: a 10 s burst at 130% at the end of every 3 minutes |
-| Sweet Spot | Classic · **Over-unders**: 3-minute cycles of 2 min at 4 points under and 1 min at 8 points over (the average is the classic power) · **Bursts**: a 10 s burst at 150% at the end of every 3 minutes |
-| Threshold | Classic · **Over-unders** (as Sweet Spot) |
+| Tempo | Classic · **Cadence**: same power, 2-minute blocks alternating 70 and 105 rpm · **Ladder** · **Bursts**: a 10 s burst at 130% at the end of every 3 minutes · **Builds** |
+| Sweet Spot | Classic · **Over-unders**: 3-minute cycles of 2 min at 4 points under and 1 min at 8 points over (the average is the classic power) · **Ladder** · **Bursts**: a 10 s burst at 150% at the end of every 3 minutes · **Builds** |
+| Threshold | Classic · **Over-unders** (as Sweet Spot) · **Builds** |
 | VO2max | Classic · **30/30s**: 30 s on at 8 points above the classic power, 30 s off, in 2 or 3 sets with 3 min between · **40/20s**: 40 s on at 4 points above, 20 s off, same sets |
 
 - **Rotation:** the variant is chosen by how many sessions of that type have been done before, so they come round in turn. The preview has a **Swap session** button that moves to the next variant.
+- **Ladder:** the same number of intervals, total work, power and recoveries as the classic session, but the lengths step down evenly from about 25% longer than the classic interval to about 25% shorter (2×8:45 becomes 11:00 + 6:30). When the level gives a single interval there is nothing to ladder, so it is ridden as a build.
+- **Builds:** each interval is ridden in thirds at 3 points under, on, and 3 points over the classic power, so the average is unchanged. The thirds are steps of kind `steady` (still work time), so they do not feed the FTP guard rails.
 - Over-under intervals are rounded down to whole 3-minute cycles; the time left over is ridden at 62% like any other spare main-set time.
 - Sprints and bursts are steps of kind `sprint`. They get their full target at once (no 3-second blend). In ERG mode the trainer takes a second or two to respond, so a 10 s sprint is felt as roughly 8 s.
 - Only whole classic intervals of 3 minutes or more feed the FTP guard rails. Consecutive steps at the same power (cadence drills) still count as one steady segment for the heart-rate regression.
@@ -186,9 +188,9 @@ The rules are an ordered list. Take the first one that matches and stop.
 1. `legs = tired` and the last ride was a hard ride less than 48 h ago → **Recovery**
 2. `legs = tired` → **Endurance**
 3. A hard session is allowed → **Threshold or VO2max**, whichever was least recently done. It is allowed only if **all** of these hold: the rider chose `push me`; it is not a layoff; no hard ride in the last 48 h; fewer than 2 hard rides in the last 7 days (rolling)
-4. Otherwise → **Sweet Spot or Tempo**, whichever was least recently done. If `push me` was chosen but a condition in rule 3 blocked it, the preview's explanation says which one
+4. Otherwise → **Sweet Spot, Tempo or Endurance**, whichever was least recently done. If `push me` was chosen but a condition in rule 3 blocked it, Endurance is left out (Sweet Spot or Tempo only) and the preview's explanation says which condition. If no push was asked for, it is not a layoff and there has been no hard ride in the last 7 days, the explanation points out that "push me" is open
 
-The ideal 3-ride week is 1 hard, 1 sweet spot or tempo, 1 endurance. The rules do not force this; the rider gets Endurance by answering "tired".
+The ideal 3-ride week is 1 hard, 1 sweet spot or tempo, 1 endurance. The rules do not force a hard ride: that always takes a "push me". Endurance comes round in turn on steady days, and also by answering "tired".
 
 ### Level ridden today
 The session is built at `stored level + offset`:

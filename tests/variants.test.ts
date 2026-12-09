@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSteps, generate, RideLite, SLOTS, VARIANTS } from '../src/main/coach/generator';
+import { buildSteps, fitIntervals, generate, RideLite, SLOTS, VARIANTS } from '../src/main/coach/generator';
 import { steadySegments } from '../src/main/coach/metrics';
 import { WorkoutEngine } from '../src/main/engine/WorkoutEngine';
 import { LEVEL_TYPES, RideHeader, SessionPlan, SessionType, Slot, Step } from '../src/shared/types';
@@ -104,12 +104,45 @@ describe('session variants', () => {
     // No sweet spot yet → classic.
     expect(generate(a, profile, [rideOf('Tempo', 50)], now).variant).toBe('classic');
     // One sweet spot done (and tempo more recent, so sweet spot is chosen again) → second variant.
-    const one = [rideOf('SweetSpot', 100), rideOf('Tempo', 50)];
+    const one = [rideOf('SweetSpot', 100), rideOf('Tempo', 50), rideOf('Endurance', 30)];
     expect(generate(a, profile, one, now).type).toBe('SweetSpot');
     expect(generate(a, profile, one, now).variant).toBe('overunder');
-    expect(generate(a, profile, one, now, 0, 1).variant).toBe('bursts');
-    expect(generate(a, profile, one, now, 0, 2).variant).toBe('classic');
-    expect(generate(a, profile, one, now).variantCount).toBe(3);
+    expect(generate(a, profile, one, now, 0, 1).variant).toBe('ladder');
+    expect(generate(a, profile, one, now, 0, 2).variant).toBe('bursts');
+    expect(generate(a, profile, one, now, 0, 3).variant).toBe('build');
+    expect(generate(a, profile, one, now, 0, 4).variant).toBe('classic');
+    expect(generate(a, profile, one, now).variantCount).toBe(5);
+  });
+
+  it('a ladder does the same work as the classic session, longest interval first', () => {
+    for (const type of ['Tempo', 'SweetSpot'] as const)
+      for (const slot of SLOT_LIST)
+        for (let level = 1; level <= 10; level += 0.5) {
+          const set = fitIntervals(type, level, slot);
+          const built = buildSteps(type, level, slot, 'ladder');
+          const work = built.steps.filter((s) => s.kind === 'work');
+          if (set.n < 2) {
+            expect(built.variant).toBe('build');
+            continue;
+          }
+          expect(work).toHaveLength(set.n);
+          expect(total(work)).toBe(set.n * set.intervalS);
+          for (let i = 1; i < work.length; i++) expect(work[i].durationS).toBeLessThan(work[i - 1].durationS);
+          expect(work[0].durationS).toBeLessThanOrEqual(1.35 * set.intervalS);
+        }
+  });
+
+  it('a build steps up through each interval and averages the classic power', () => {
+    const classic = buildSteps('SweetSpot', 5, 60, 'classic').steps.filter((s) => s.kind === 'work');
+    const main = mainSet(buildSteps('SweetSpot', 5, 60, 'build').steps).filter((s) => s.isWork);
+    expect(main).toHaveLength(3 * classic.length);
+    expect(main[0].pctStart).toBeLessThan(main[1].pctStart);
+    expect(main[1].pctStart).toBeLessThan(main[2].pctStart);
+    expect(total(main)).toBe(total(classic));
+    const avg = main.reduce((a, s) => a + s.pctStart * s.durationS, 0) / total(main);
+    expect(avg).toBeCloseTo(classic[0].pctStart, 3);
+    // The thirds are not whole intervals, so they stay out of the FTP guard rails.
+    expect(main.every((s) => s.kind === 'steady')).toBe(true);
   });
 });
 

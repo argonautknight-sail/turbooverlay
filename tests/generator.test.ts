@@ -122,14 +122,29 @@ describe('decision rules', () => {
       'steady, sweet spot done most recently',
       'normal',
       'steady',
-      [rideOf('Tempo', 100), rideOf('SweetSpot', 50)],
+      [rideOf('Tempo', 100), rideOf('SweetSpot', 50), rideOf('Endurance', 30)],
       'Tempo',
+    ],
+    [
+      'steady, endurance not done lately',
+      'normal',
+      'steady',
+      [rideOf('Endurance', 200), rideOf('SweetSpot', 100), rideOf('Tempo', 50)],
+      'Endurance',
+    ],
+    ['steady, endurance never done', 'normal', 'steady', [rideOf('SweetSpot', 100), rideOf('Tempo', 50)], 'Endurance'],
+    [
+      'push blocked never falls to endurance',
+      'fresh',
+      'push',
+      [rideOf('SweetSpot', 100), rideOf('Tempo', 60), rideOf('Threshold', 40)],
+      'SweetSpot',
     ],
     [
       'steady, tempo done most recently',
       'fresh',
       'steady',
-      [rideOf('SweetSpot', 100), rideOf('Tempo', 50)],
+      [rideOf('SweetSpot', 100), rideOf('Tempo', 50), rideOf('Endurance', 30)],
       'SweetSpot',
     ],
     ['steady the day after a hard ride', 'normal', 'steady', [rideOf('VO2max', 24)], 'SweetSpot'],
@@ -147,6 +162,13 @@ describe('decision rules', () => {
       /2 hard rides/,
     );
     expect(decide(push, [rideOf('Threshold', 24 * 9)], now).blocked).toMatch(/more than a week/);
+  });
+
+  it('points at "push me" on a steady day when the week has had no hard ride', () => {
+    const steady: Answers = { minutes: 60, legs: 'normal', feel: 'steady' };
+    expect(decide(steady, [rideOf('Tempo', 50)], now).why).toMatch(/push me/);
+    expect(decide(steady, [rideOf('Threshold', 60)], now).why).not.toMatch(/push me/);
+    expect(decide(steady, [rideOf('Tempo', 24 * 9)], now).why).not.toMatch(/push me/);
   });
 
   it('every combination of answers resolves to one session of the right length', () => {
@@ -197,7 +219,7 @@ describe('level ridden', () => {
     const plan = generate(
       { minutes: 60, legs: 'normal', feel: 'steady' },
       p,
-      [rideOf('SweetSpot', 24 * 22), rideOf('Tempo', 30)],
+      [rideOf('SweetSpot', 24 * 22), rideOf('Tempo', 30), rideOf('Endurance', 20)],
       now,
     );
     expect(plan.type).toBe('SweetSpot');
