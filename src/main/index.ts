@@ -309,6 +309,15 @@ function registerIpc() {
 // touches the real data or blocks the real app.
 if (process.env['TURBO_DATA_DIR']) app.setPath('userData', process.env['TURBO_DATA_DIR']);
 
+/**
+ * On Linux the USB library crashes while Node unloads it, so leave without unloading. Everything is
+ * saved and the stick released by the time this runs.
+ */
+function endProcess() {
+  if (process.platform === 'linux') (process as unknown as { reallyExit(code: number): void }).reallyExit(0);
+  app.exit();
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -336,9 +345,13 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => {
+  app.on('will-quit', (e) => {
+    // Let go of the ANT+ stick before the process ends.
+    e.preventDefault();
     globalShortcut.unregisterAll();
     controller?.stop();
-    void hub?.close();
+    void Promise.resolve(hub?.close())
+      .catch(() => undefined)
+      .finally(() => setTimeout(endProcess, 0));
   });
 }

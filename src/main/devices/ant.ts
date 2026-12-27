@@ -17,6 +17,38 @@ const OPEN_MESSAGES: Record<string, string> = {
 };
 
 const REOPEN_AFTER_MS = 30_000;
+const CLOSE_STEP_MS = 1000;
+
+/** The library waits for the stick's replies without a limit, so closing needs one of its own. */
+async function within(ms: number, work: Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((r) => (timer = setTimeout(r, ms)));
+  await Promise.race([work.catch(() => undefined), limit]);
+  clearTimeout(timer);
+}
+
+/**
+ * On Linux the library hands the stick back to the kernel driver but never closes it. Left open,
+ * it is closed after libusb has shut down, which aborts the app as it quits.
+ */
+function closeUsbFully(ant: Any) {
+  const release = ant.closeUSBDevice.bind(ant);
+  ant.closeUSBDevice = async () => {
+    const device = ant.device;
+    // Unless it took the stick from the kernel driver, the library also resets it, and some sticks
+    // then lock up until they are unplugged.
+    if (process.platform === 'linux') ant.detachedKernelDriver = true;
+    try {
+      return await release();
+    } finally {
+      try {
+        device?.close();
+      } catch {
+        // Already closed.
+      }
+    }
+  };
+}
 
 export class AntHub implements DeviceHub {
   readonly simulated = false;
@@ -33,6 +65,7 @@ export class AntHub implements DeviceHub {
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private busy = false;
   private connectedAt = 0;
+  private closed = false;
 
   readonly trainer: TrainerService = {
     latest: () => this.trainerReading,
@@ -49,12 +82,14 @@ export class AntHub implements DeviceHub {
   readonly hr: HrService = { latest: () => this.hrReading };
 
   async open() {
+    if (this.closed) return { ok: false, message: 'Closed' };
     // Opening twice would try to claim a stick this app already holds.
     if (this.opened && this.ant) return { ok: true, message: this.message };
     try {
       // Loaded lazily so the simulator works on machines without the USB library.
       const { AntDevice } = require('incyclist-ant-plus/lib/bindings');
       this.ant = new AntDevice({ startupTimeout: 3000, detailedStartReport: true });
+      closeUsbFully(this.ant);
       const res = await this.ant.open();
       this.opened = res === true || res === 'Success';
       if (this.opened) this.message = 'ANT+ stick ready';
@@ -184,17 +219,19 @@ export class AntHub implements DeviceHub {
   }
 
   private async closeStick() {
-    await this.stopSensors();
-    try {
-      if (this.ant) await this.ant.close();
-    } catch {
-      // Ignore.
+    const ant = this.ant;
+    await within(CLOSE_STEP_MS, this.stopSensors());
+    if (ant) {
+      await within(CLOSE_STEP_MS, ant.close());
+      // Still held if a channel never confirmed it had closed.
+      if (ant.device) await within(CLOSE_STEP_MS, ant.closeUSBDevice());
     }
     this.ant = null;
     this.opened = false;
   }
 
   async close() {
+    this.closed = true;
     if (this.watchdog) clearInterval(this.watchdog);
     this.watchdog = null;
     await this.closeStick();
